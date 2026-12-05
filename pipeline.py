@@ -328,8 +328,26 @@ def transform(df):
         .reset_index(drop=True)
     )
 
-    # TODO 4. dim_customer: one row per known CustomerID only (no_id rows have no
-    #         customer), with Country; 8 customers span 2+ countries, pick latest
+
+    # dim_customer: one row per known CustomerID (no_id rows have no customer).
+    # Country is the one with the most distinct invoices; ties go to the most
+    # recent order. Only 8 customers appear under more than one country, mostly a
+    # main country plus the odd one-off ship-to, and each invoice keeps its own
+    # country on the fact tables, so no location history is lost.
+    customer_country = (
+        df.dropna(subset=["CustomerID"])
+        .groupby(["CustomerID", "Country"])
+        .agg(invoices=("InvoiceNo", "nunique"), last_order=("InvoiceDate", "max"))
+        .reset_index()
+        .sort_values(
+            ["CustomerID", "invoices", "last_order", "Country"],
+            ascending=[True, False, False, True],
+        )
+    )
+    dim_customer = customer_country.drop_duplicates("CustomerID")[
+        ["CustomerID", "Country"]
+    ].reset_index(drop=True)
+
     # TODO 5. fact_sales: row_type == 'sale'
     # TODO 6. cancelled_orders: row_type == 'cancellation' (with reason)
     # TODO 7. stock_adjustments: row_type == 'stock_adjustment' (with reason)
@@ -339,7 +357,7 @@ def transform(df):
     #         customer_type, Country, InvoiceDate, line_count, units, order_revenue
     #         = sum of LineRevenue. Keeps order metrics (AOV, orders per customer)
     #         off the line table so SUM(order_revenue) can't double count.
-    return {"dim_product": dim_product}
+    return {"dim_product": dim_product, "dim_customer": dim_customer}
 
 
 def write_db(tables, path=DB_PATH):
