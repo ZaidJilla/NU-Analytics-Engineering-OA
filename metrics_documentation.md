@@ -67,7 +67,7 @@ _TODO_
 - **Refresh:** Computed from the tables whenever the pipeline runs, with no latency of its own. Monthly reporting only needs a run after each month closes; a daily run would only change the open month.
 - **Caveats:**
   - **The average is pulled up by large orders.** The median order is £302.20 against a mean of £518.24, and 91% of orders are under £1,000. Quote the median alongside AOV when comparing groups.
-  - **Two very large orders are left in, as decided for monthly revenue.** Both were cancelled within minutes: £77,183.60 in January 2011 and £168,469.60 in December 2011. Without them the overall AOV is £505.87, January is £549.26 instead of £620.15, and December is £547.26 instead of £753.05.
+  - **Two very large orders are left in, as decided for monthly revenue.** Both were cancelled within minutes: £77,183.60 in January 2011 and £168,469.60 in December 2011. Without them the overall AOV is £505.87, January is £549.26 instead of £620.15, and December is £547.27 instead of £753.05.
   - **No-ID orders look larger than identified ones** (£1,101 against £475), but their median is much closer (£360 against £302), so the gap comes mainly from a few very large orders.
   - **December 2011 is a partial month** (8 trading days), and its AOV is the most affected by the large order above.
   - **Cancelled orders are not removed,** so AOV describes orders as placed, not as kept.
