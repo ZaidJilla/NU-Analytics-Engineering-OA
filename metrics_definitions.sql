@@ -47,3 +47,76 @@ FROM months m
 LEFT JOIN sales   s ON s.month = m.month
 LEFT JOIN cancels c ON c.month = m.month
 ORDER BY m.month;
+
+
+-- ---------------------------------------------------------------------------
+-- Customer retention rate
+-- Purchases are sales lines in fact_sales; only identified customers count (no_id
+-- rows have no customer to follow). Cancellations do not count as a purchase.
+--
+--   customer_months   helper: one row per customer per month with a purchase
+--   customer_activity one row per customer: months with a purchase, first and
+--                     last month, and whether any two of them are consecutive
+--   customer_retention_overall  one row: customers with purchases in consecutive
+--                     months / all customers who purchased
+--   monthly_retention month-over-month: of customers who bought in month M, the
+--                     share who also bought in month M+1
+-- ---------------------------------------------------------------------------
+DROP VIEW IF EXISTS customer_months;
+CREATE VIEW customer_months AS
+SELECT DISTINCT customer_id,
+       date(invoice_date, 'start of month') AS month_start
+FROM fact_sales
+WHERE customer_id IS NOT NULL;
+
+DROP VIEW IF EXISTS customer_activity;
+CREATE VIEW customer_activity AS
+WITH ordered AS (
+    SELECT customer_id,
+           month_start,
+           LEAD(month_start) OVER (PARTITION BY customer_id ORDER BY month_start) AS next_active_month
+    FROM customer_months
+)
+SELECT customer_id,
+       COUNT(*)                          AS months_active,
+       substr(MIN(month_start), 1, 7)    AS first_month,
+       substr(MAX(month_start), 1, 7)    AS last_month,
+       MAX(CASE WHEN next_active_month = date(month_start, '+1 month') THEN 1 ELSE 0 END)
+                                         AS has_consecutive_months
+FROM ordered
+GROUP BY customer_id;
+
+DROP VIEW IF EXISTS customer_retention_overall;
+CREATE VIEW customer_retention_overall AS
+SELECT COUNT(*)                                                    AS customers,
+       SUM(has_consecutive_months)                                 AS customers_with_consecutive_months,
+       ROUND(100.0 * SUM(has_consecutive_months) / COUNT(*), 1)    AS retention_rate_pct,
+       ROUND(AVG(months_active), 1)                                AS avg_months_active
+FROM customer_activity;
+
+-- Month M is reported only when month M+1 exists in the data. next_month_trading_days
+-- (from monthly_revenue) shows when M+1 is a partial month, which understates the rate.
+DROP VIEW IF EXISTS monthly_retention;
+CREATE VIEW monthly_retention AS
+WITH active AS (
+    SELECT month_start, COUNT(*) AS active_customers
+    FROM customer_months
+    GROUP BY month_start
+),
+kept AS (
+    SELECT a.month_start, COUNT(*) AS retained_customers
+    FROM customer_months a
+    JOIN customer_months b
+      ON b.customer_id = a.customer_id
+     AND b.month_start = date(a.month_start, '+1 month')
+    GROUP BY a.month_start
+)
+SELECT substr(a.month_start, 1, 7)                                   AS month,
+       a.active_customers,
+       COALESCE(k.retained_customers, 0)                             AS retained_customers,
+       ROUND(100.0 * COALESCE(k.retained_customers, 0) / a.active_customers, 1) AS retention_rate_pct,
+       r.trading_days                                                AS next_month_trading_days
+FROM active a
+LEFT JOIN kept k ON k.month_start = a.month_start
+JOIN monthly_revenue r ON r.month = substr(date(a.month_start, '+1 month'), 1, 7)
+ORDER BY a.month_start;

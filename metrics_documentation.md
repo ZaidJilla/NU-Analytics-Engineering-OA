@@ -29,3 +29,24 @@ _TODO_
   - Returns and cancellations cannot be separated, so the figure combines both.
   - Currency is GBP as given. The source does not say whether prices include tax.
   - Overall: gross £10,247,219.32, cancellations -£893,979.73 (8.7% of gross), net £9,353,239.59 across 19,773 orders.
+
+### Customer retention rate
+
+- **Definition:** The share of customers who came back to buy in consecutive months. There are two views of it. The overall rate asks, of every customer who bought at least once, how many bought in at least two months in a row. The monthly rate asks, of the customers who bought in a given month, how many also bought in the next month.
+- **Formula / SQL reference:** Views in `metrics_definitions.sql`.
+  - `customer_months`: one row per customer per month with at least one sale in `fact_sales`.
+  - `customer_activity`: one row per customer, with the number of months they bought in, their first and last month, and `has_consecutive_months` (1 if any two of their months are back to back). This ties each customer ID to their order dates and counts their active months.
+  - `customer_retention_overall`: customers with consecutive months divided by all customers who bought. Result: 1,582 of 4,334, or 36.5%, and customers bought in 3.0 months on average.
+  - `monthly_retention`: for each month M, retained customers (bought in M and M+1) divided by active customers in M. `next_month_trading_days` shows whether M+1 is a partial month.
+- **Grain:** `customer_activity` is one row per customer; `monthly_retention` is one row per month (12 rows, 2010-12 to 2011-11).
+- **Inclusions / exclusions:**
+  - Only identified customers are counted. Orders with no customer ID (14.7% of sales revenue) cannot be followed over time and are excluded.
+  - A purchase means a sales line. A month in which a customer only had a cancellation does not count as a purchase.
+  - A customer is a customer ID. In this data an ID can act like a business account, for example with shipments to different countries.
+- **Refresh:** Computed from the tables whenever the pipeline runs, with no latency of its own. Because the unit is a month, a run after each month closes is enough; running daily would only change the figure for the open month.
+- **Caveats:**
+  - **Partial last month:** the data ends on 9 December 2011, so December has only 8 trading days. The November figure (22.3%) compares against that partial month and is understated; the other months range from 30.9% to 45.3%.
+  - **Tenure bias in the overall rate:** customers who first bought late in the period have had little time to buy in consecutive months, so the overall rate understates retention. 1,639 customers (37.8%) bought in only one month. Everyone with six or more active months has at least one consecutive pair.
+  - **Strictly consecutive:** a customer who buys in January and March but not February counts as not retained for that pair.
+  - **Orders with no ID are missing:** the figures describe the 85% of revenue that can be tied to an ID, not all customers.
+  - **One year of data:** the period (Dec 2010 to Dec 2011) is too short to tell seasonal effects from true retention changes.

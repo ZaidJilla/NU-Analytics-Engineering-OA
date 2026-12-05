@@ -647,6 +647,11 @@ def _check_db(con, tables):
         2,
     )
     assert view_net == expected, f"monthly_revenue net {view_net} != tables {expected}"
+
+    # Retention views: customers match the sales table, and the rates are sane
+    people = one("SELECT COUNT(DISTINCT customer_id) FROM fact_sales")
+    assert one("SELECT customers FROM customer_retention_overall") == people, "retention customers != sales customers"
+    assert one("SELECT COUNT(*) FROM monthly_retention WHERE retained_customers > active_customers") == 0
     print("write_db: all post-load checks passed")
 
 
