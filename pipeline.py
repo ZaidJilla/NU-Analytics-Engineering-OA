@@ -295,6 +295,20 @@ DTYPES = {
 }
 
 
+# snake_case names for the output tables (clean() works with the raw names)
+COLUMN_NAMES = {
+    "InvoiceNo": "invoice_no",
+    "StockCode": "stock_code",
+    "Description": "description",
+    "Quantity": "quantity",
+    "InvoiceDate": "invoice_date",
+    "UnitPrice": "unit_price",
+    "CustomerID": "customer_id",
+    "Country": "country",
+    "LineRevenue": "line_revenue",
+}
+
+
 def transform(df):
     """Cleaned rows in, dict of typed tables out."""
     # Cast every column to its declared type. Int64 raises if CustomerID ever holds
@@ -348,16 +362,78 @@ def transform(df):
         ["CustomerID", "Country"]
     ].reset_index(drop=True)
 
-    # TODO 5. fact_sales: row_type == 'sale'
-    # TODO 6. cancelled_orders: row_type == 'cancellation' (with reason)
-    # TODO 7. stock_adjustments: row_type == 'stock_adjustment' (with reason)
-    # TODO 8. other_charges: row_type == 'other_charge' (reason holds the category)
-    # TODO 9. fact_orders: one row per invoice, built from the sales rows only
-    #         (product revenue). Columns: InvoiceNo, CustomerID (null for no_id),
-    #         customer_type, Country, InvoiceDate, line_count, units, order_revenue
-    #         = sum of LineRevenue. Keeps order metrics (AOV, orders per customer)
-    #         off the line table so SUM(order_revenue) can't double count.
-    return {"dim_product": dim_product, "dim_customer": dim_customer}
+    # Route every row to exactly one table by its row_type, so each row is labelled
+    # as a sale, cancellation, stock adjustment or other charge. row_type is kept
+    # as a column in each table so the label travels with the data. CustomerID
+    # stays null for no_id rows, so it is not a required foreign key.
+    line_cols = [
+        "InvoiceNo", "StockCode", "CustomerID", "customer_type", "Country",
+        "InvoiceDate", "Quantity", "UnitPrice", "LineRevenue",
+    ]
+    by_type = {t: g for t, g in df.groupby("row_type")}
+    assert set(by_type) == {"sale", "cancellation", "stock_adjustment", "other_charge"}, (
+        f"Unexpected row_type values: {sorted(by_type)}"
+    )
+
+    # fact_sales: product sales only, one row per invoice line.
+    fact_sales = by_type["sale"][["row_type"] + line_cols]
+
+    # cancelled_orders: 'C' invoices (negative quantity and revenue = refund value)
+    # with the reason worked out in clean().
+    cancelled_orders = by_type["cancellation"][["row_type"] + line_cols + ["reason"]]
+
+    # other_charges: postage, fees, manual entries, adjustments, vouchers, samples.
+    # clean() stored the category in reason; it is renamed here.
+    other_charges = by_type["other_charge"][["row_type"] + line_cols + ["reason"]].rename(
+        columns={"reason": "category"}
+    )
+
+    # stock_adjustments: warehouse write-offs. No price or customer; the free-text
+    # Description becomes the note.
+    stock_adjustments = by_type["stock_adjustment"][
+        ["row_type", "InvoiceNo", "StockCode", "InvoiceDate", "Quantity", "reason", "Description"]
+    ].rename(columns={"Description": "note"})
+
+    # fact_orders: one row per sales invoice (product revenue only). Each invoice
+    # has one customer and one country, so taking the first is safe (checked below);
+    # the order date is the earliest line, since a few orders span several minutes.
+    one_each = fact_sales.groupby("InvoiceNo")[["CustomerID", "Country"]].nunique(dropna=True)
+    assert (one_each <= 1).all().all(), "An invoice has more than one customer or country"
+    fact_orders = (
+        fact_sales.groupby("InvoiceNo")
+        .agg(
+            CustomerID=("CustomerID", "first"),
+            customer_type=("customer_type", "first"),
+            Country=("Country", "first"),
+            InvoiceDate=("InvoiceDate", "min"),
+            line_count=("StockCode", "size"),
+            units=("Quantity", "sum"),
+            order_revenue=("LineRevenue", "sum"),
+        )
+        .reset_index()
+    )
+    fact_orders["order_revenue"] = fact_orders["order_revenue"].round(2)
+    fact_orders["line_count"] = fact_orders["line_count"].astype("int64")
+
+    tables = {
+        "dim_product": dim_product,
+        "dim_customer": dim_customer,
+        "fact_sales": fact_sales,
+        "fact_orders": fact_orders,
+        "cancelled_orders": cancelled_orders,
+        "other_charges": other_charges,
+        "stock_adjustments": stock_adjustments,
+    }
+
+    # Nothing lost or duplicated: the four row tables hold every cleaned row, and
+    # order revenue ties to line revenue.
+    routed = sum(len(tables[n]) for n in
+                 ["fact_sales", "cancelled_orders", "other_charges", "stock_adjustments"])
+    assert routed == len(df), f"{routed} rows routed, {len(df)} expected"
+    assert round(fact_orders["order_revenue"].sum() - fact_sales["LineRevenue"].sum(), 2) == 0
+
+    # Output columns use snake_case, the usual SQL convention.
+    return {name: t.rename(columns=COLUMN_NAMES) for name, t in tables.items()}
 
 
 def write_db(tables, path=DB_PATH):
