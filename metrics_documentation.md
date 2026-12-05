@@ -62,11 +62,11 @@ _TODO_
 - **Inclusions / exclusions:**
   - An order is a sales invoice, so each order is counted once however many items it has.
   - Revenue is product revenue only; postage, fees and adjustments (`other_charges`) are not part of an order's value here.
-  - It is gross of cancellations. Returns and cancellations are not subtracted from the order they relate to (see the returns note below).
+  - It is gross of cancellations: returns and cancellations are not subtracted from orders.
   - Orders with no customer ID are included, so the total matches monthly revenue. The split shows them separately.
 - **Refresh:** Computed from the tables whenever the pipeline runs, with no latency of its own. Monthly reporting only needs a run after each month closes; a daily run would only change the open month.
 - **Caveats:**
   - **Two very large orders are left in, as decided for monthly revenue.** Both were cancelled within minutes: £77,183.60 in January 2011 and £168,469.60 in December 2011. Without them the overall AOV is £505.87, January is £549.26 instead of £620.15, and December is £547.27 instead of £753.05.
   - **December 2011 is a partial month** (8 trading days), and its AOV is the most affected by the large order above.
-  - **Returns are not linked to orders.** The data has no field connecting a return to the order it came from, so AOV describes orders as placed, not as kept. A return can only be matched by customer and item. For ordinary product returns (8,668 lines, 98% of them with a customer ID), 87.9% of those with a customer match an earlier purchase of the same item by the same customer, usually about 9 days earlier. Only 32% also match on quantity and price, and a return can fit several earlier orders, so a match is a probable original order, not a confirmed one. Of the lines that do not match, 53% fall in December 2010 or January 2011 and probably relate to purchases made before the data begins. Because the link is a guess, it is not used to adjust AOV.
+  - **Returns and cancellations are not part of AOV.** It is revenue per order as placed; the data has no field linking a return to its order, so nothing is subtracted.
   - **Currency** is GBP as given; the source does not say whether prices include tax.
