@@ -2,7 +2,48 @@
 
 ## Data cleaning decisions
 
-_TODO_
+**Source.** The "Year 2010-2011" sheet of the Kaggle workbook: 541,910 invoice lines from 1 December 2010 to 9 December 2011, with columns renamed to InvoiceNo, StockCode, Description, Quantity, InvoiceDate, UnitPrice, CustomerID and Country.
+
+**Validation.** Before any cleaning, `validate()` runs hard checks that stop the pipeline if they fail: all columns present, no nulls in the required fields, correct types, invoice numbers in the expected format and dates inside the expected window. It also runs soft checks that only report counts, which are the issues the cleaning then handles. On the raw data these were: 5,268 exact duplicate rows (0.97%), 135,080 rows with no CustomerID (24.93%), 1,454 with no description, 2,517 with a price of 0 or less, 1,336 negative quantities on non-cancel invoices, 9,288 cancellation lines, 3 adjustment invoices and 2,913 non-product stock codes.
+
+**Rules, in the order they are applied.** Only the first and fourth rule remove rows; everything else is kept and labelled with a `row_type`.
+
+| # | Rule | Rows | Revenue | Why |
+|---|---|---|---|---|
+| 1 | Drop exact duplicates (every column identical), keeping the first copy | 5,268 dropped | £21,740.98 (0.22% of revenue) | Repeat items on an invoice are normally one line with a higher quantity, so identical lines look like double entry. Repeat purchases cannot be ruled out, but the effect on any metric is under a quarter of a percent. |
+| 2 | Normalise text: trim and collapse spaces, uppercase descriptions and stock codes, standardise country names | none | none | Merges variants of the same value (stock codes 4,070 to 3,958, such as `85123a` and `85123A`). USA becomes United States, RSA South Africa, EIRE Ireland and Unspecified Unknown. `European Community` and `Channel Islands` are kept as given because the real country is unknown. |
+| 3 | Label every row with a `row_type`: `cancellation` (invoice starts with `C`), `stock_adjustment` (negative quantity without a `C`) or `sale` | 9,251 cancellations, 1,336 stock adjustments | see below | The label is applied before the price filter, because stock adjustments have a price of 0 and would otherwise be dropped as free items. |
+| 4 | Drop sales priced from 0 up to under £0.01 | 1,178 dropped | £0 | They add no revenue, and most have no customer or description and read like stock-count notes. Negative prices are not free items; see rule 5. |
+| 5 | Move non-product sale lines to `other_charge`. A product is a 5-digit stock code (optional letter) or a `DCGS*` item. | 2,340 rows | £372,785.36 | Postage, fees, manual entries, adjustments, samples and gift vouchers are not product revenue, but the money stays traceable. The two negative bad-debt lines go here, so the adjustment is kept whole and nets to -£11,062.06. |
+| 6 | Label every row as `identified` or `no_id` by whether it has a CustomerID | 133,903 rows with no ID kept | in sales: £1,509,991.68 (14.7%) | Dropping them would remove about 15% of sales revenue. The ID stays a true null so no fake customer is created; customer metrics use `identified` rows only. |
+
+**What is left.** 541,910 rows less 5,268 duplicates and 1,178 free sales leaves 535,464 rows, and every one is in exactly one table:
+
+| Table | Rows | Revenue |
+|---|---|---|
+| `fact_sales` (`sale`) | 522,537 | £10,247,219.32 |
+| `cancelled_orders` (`cancellation`) | 9,251 | -£893,979.73 |
+| `other_charges` (`other_charge`) | 2,340 | £372,785.36 |
+| `stock_adjustments` (`stock_adjustment`) | 1,336 | £0 |
+
+**Reasons attached to non-sale rows.** The data has no reason field, so these are derived and should be read as labels, not facts.
+- Cancellations (9,251): `not_recorded` for ordinary product returns (8,668); the special stock codes give `manual_adjustment` (244), `postage_refund` (126), `discount` (77), `fee_or_charge` (76) and `samples` (60).
+- Stock adjustments (1,336): keyword matches on the free-text description, first match wins: `not_recorded` (862, no note), `unclear` (179), `damaged` (161), `sold_other_channel` (46), `other` (31), `discarded` (23), `stock_count_correction` (18) and `lost_or_missing` (16).
+- Other charges (2,340): `shipping` (1,974, £291,419.65), `manual_entry` (317, £77,752.82), `fee` (13, £13,926.09), `gift_voucher` (31, £685.81), `samples` (2, £63.05) and `bad_debt_adjustment` (3, -£11,062.06).
+
+**Table-level decisions.**
+- `line_revenue` is quantity times unit price, rounded to pence. It is signed, so cancellations are negative.
+- `dim_product` has one row per stock code across all tables. Its description is the most common one, ties going to the alphabetically first. Stock-adjustment rows are skipped because their description is a free-text note, so the 115 codes that only appear there have no description.
+- `dim_customer` has one row per identified customer. Its country is the one with the most invoices, ties going to the most recent order. Only 8 customers appear under more than one country, and every row keeps its own country, so no history is lost.
+- `fact_orders` has one row per sales invoice. Each invoice has exactly one customer and one country, and its date is its earliest line, since 42 orders span several minutes.
+- Every column has an explicit type. `CustomerID` is a nullable integer because rows with no ID have no customer.
+
+**Decisions that apply across the metrics.**
+- **Returns and cancellations are one group.** The data has no field that separates them, and any split would rest on an arbitrary number of days between purchase and cancellation.
+- **Returns are not linked to orders.** Matching by customer and item works for about 88% of product returns, but only 32% also match on quantity and price, so a match is a guess. No metric needs the link.
+- **Two same-day reversals are kept in.** Customer 12346 ordered 74,215 units (£77,183.60) on 18 January 2011 and cancelled 16 minutes later; customer 16446 ordered 80,995 units (£168,469.60) on 9 December 2011 and cancelled 12 minutes later. Net revenue is unaffected, but gross sales, cancellations, AOV, revenue per customer and the product ranking are, so each metric's caveats give figures without them.
+- **December 2011 is a partial month** (data ends on 9 December, 8 trading days), so it is not comparable with full months.
+- **Revenue is gross product revenue** in GBP as given; the source does not say whether prices include tax.
 
 ## Metric definitions
 
