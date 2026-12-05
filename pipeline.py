@@ -343,7 +343,6 @@ def transform(df):
         .reset_index(drop=True)
     )
 
-
     # dim_customer: one row per known CustomerID (no_id rows have no customer).
     # Country is the one with the most distinct invoices; ties go to the most
     # recent order. Only 8 customers appear under more than one country, mostly a
@@ -368,13 +367,23 @@ def transform(df):
     # as a column in each table so the label travels with the data. CustomerID
     # stays null for no_id rows, so it is not a required foreign key.
     line_cols = [
-        "InvoiceNo", "StockCode", "CustomerID", "customer_type", "Country",
-        "InvoiceDate", "Quantity", "UnitPrice", "LineRevenue",
+        "InvoiceNo",
+        "StockCode",
+        "CustomerID",
+        "customer_type",
+        "Country",
+        "InvoiceDate",
+        "Quantity",
+        "UnitPrice",
+        "LineRevenue",
     ]
     by_type = {t: g for t, g in df.groupby("row_type")}
-    assert set(by_type) == {"sale", "cancellation", "stock_adjustment", "other_charge"}, (
-        f"Unexpected row_type values: {sorted(by_type)}"
-    )
+    assert set(by_type) == {
+        "sale",
+        "cancellation",
+        "stock_adjustment",
+        "other_charge",
+    }, f"Unexpected row_type values: {sorted(by_type)}"
 
     # fact_sales: product sales only, one row per invoice line.
     fact_sales = by_type["sale"][["row_type"] + line_cols]
@@ -385,21 +394,33 @@ def transform(df):
 
     # other_charges: postage, fees, manual entries, adjustments, vouchers, samples.
     # clean() stored the category in reason; it is renamed here.
-    other_charges = by_type["other_charge"][["row_type"] + line_cols + ["reason"]].rename(
-        columns={"reason": "category"}
-    )
+    other_charges = by_type["other_charge"][
+        ["row_type"] + line_cols + ["reason"]
+    ].rename(columns={"reason": "category"})
 
     # stock_adjustments: warehouse write-offs. No price or customer; the free-text
     # Description becomes the note.
     stock_adjustments = by_type["stock_adjustment"][
-        ["row_type", "InvoiceNo", "StockCode", "InvoiceDate", "Quantity", "reason", "Description"]
+        [
+            "row_type",
+            "InvoiceNo",
+            "StockCode",
+            "InvoiceDate",
+            "Quantity",
+            "reason",
+            "Description",
+        ]
     ].rename(columns={"Description": "note"})
 
     # fact_orders: one row per sales invoice (product revenue only). Each invoice
     # has one customer and one country, so taking the first is safe (checked below);
     # the order date is the earliest line, since a few orders span several minutes.
-    one_each = fact_sales.groupby("InvoiceNo")[["CustomerID", "Country"]].nunique(dropna=True)
-    assert (one_each <= 1).all().all(), "An invoice has more than one customer or country"
+    one_each = fact_sales.groupby("InvoiceNo")[["CustomerID", "Country"]].nunique(
+        dropna=True
+    )
+    assert (one_each <= 1).all().all(), (
+        "An invoice has more than one customer or country"
+    )
     fact_orders = (
         fact_sales.groupby("InvoiceNo")
         .agg(
@@ -428,10 +449,20 @@ def transform(df):
 
     # Nothing lost or duplicated: the four row tables hold every cleaned row, and
     # order revenue ties to line revenue.
-    routed = sum(len(tables[n]) for n in
-                 ["fact_sales", "cancelled_orders", "other_charges", "stock_adjustments"])
+    routed = sum(
+        len(tables[n])
+        for n in [
+            "fact_sales",
+            "cancelled_orders",
+            "other_charges",
+            "stock_adjustments",
+        ]
+    )
     assert routed == len(df), f"{routed} rows routed, {len(df)} expected"
-    assert round(fact_orders["order_revenue"].sum() - fact_sales["LineRevenue"].sum(), 2) == 0
+    assert (
+        round(fact_orders["order_revenue"].sum() - fact_sales["LineRevenue"].sum(), 2)
+        == 0
+    )
 
     # Output columns use snake_case, the usual SQL convention.
     return {name: t.rename(columns=COLUMN_NAMES) for name, t in tables.items()}
@@ -504,8 +535,13 @@ TABLE_DDL = {
 }
 # Parents before children, so foreign keys hold while loading
 LOAD_ORDER = [
-    "dim_product", "dim_customer", "fact_orders",
-    "fact_sales", "cancelled_orders", "other_charges", "stock_adjustments",
+    "dim_product",
+    "dim_customer",
+    "fact_orders",
+    "fact_sales",
+    "cancelled_orders",
+    "other_charges",
+    "stock_adjustments",
 ]
 # Indexes on the join and filter columns (primary keys are indexed automatically)
 INDEXES = {
@@ -556,26 +592,46 @@ def _check_db(con, tables):
     # Row counts in the database match what we wrote
     for name in LOAD_ORDER:
         n = one(f"SELECT COUNT(*) FROM {name}")
-        assert n == len(tables[name]), f"{name}: {n} rows in db, {len(tables[name])} expected"
+        assert n == len(tables[name]), (
+            f"{name}: {n} rows in db, {len(tables[name])} expected"
+        )
 
     # No null keys where a key is required
-    for name in ["fact_sales", "cancelled_orders", "other_charges", "stock_adjustments"]:
-        assert one(f"SELECT COUNT(*) FROM {name} WHERE invoice_no IS NULL OR stock_code IS NULL") == 0, name
+    for name in [
+        "fact_sales",
+        "cancelled_orders",
+        "other_charges",
+        "stock_adjustments",
+    ]:
+        assert (
+            one(
+                f"SELECT COUNT(*) FROM {name} WHERE invoice_no IS NULL OR stock_code IS NULL"
+            )
+            == 0
+        ), name
     # no_id rows, and only those, have no customer
     for name in ["fact_sales", "fact_orders", "cancelled_orders", "other_charges"]:
-        bad = one(f"SELECT COUNT(*) FROM {name} WHERE (customer_id IS NULL) <> (customer_type = 'no_id')")
+        bad = one(
+            f"SELECT COUNT(*) FROM {name} WHERE (customer_id IS NULL) <> (customer_type = 'no_id')"
+        )
         assert bad == 0, f"{name}: customer_id and customer_type disagree on {bad} rows"
 
     # Foreign keys and the database file itself are sound
-    assert con.execute("PRAGMA foreign_key_check").fetchall() == [], "foreign key violations"
+    assert con.execute("PRAGMA foreign_key_check").fetchall() == [], (
+        "foreign key violations"
+    )
     assert one("PRAGMA integrity_check") == "ok", "integrity check failed"
 
     # Revenue ties out: database totals equal the DataFrames, and orders equal sales
     for name in ["fact_sales", "cancelled_orders", "other_charges"]:
         db_rev = one(f"SELECT ROUND(SUM(line_revenue), 2) FROM {name}")
-        assert db_rev == round(tables[name]["line_revenue"].sum(), 2), f"{name} revenue differs"
+        assert db_rev == round(tables[name]["line_revenue"].sum(), 2), (
+            f"{name} revenue differs"
+        )
     orders = one("SELECT ROUND(SUM(order_revenue), 2) FROM fact_orders")
-    assert orders == one("SELECT ROUND(SUM(line_revenue), 2) FROM fact_sales"), "orders != sales"
+    assert orders == one("SELECT ROUND(SUM(line_revenue), 2) FROM fact_sales"), (
+        "orders != sales"
+    )
     print("write_db: all post-load checks passed")
 
 
