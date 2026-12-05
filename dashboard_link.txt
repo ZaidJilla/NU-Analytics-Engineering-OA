@@ -1,0 +1,4 @@
+No deployed dashboard.
+
+The Streamlit dashboard (dashboard.py) is an unfinished skeleton. The mock dashboard
+notebook (mock_dashboard.ipynb) and its static snapshot (mock_dashboard.html) stand in for it.

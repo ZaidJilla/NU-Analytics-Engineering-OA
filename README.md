@@ -13,11 +13,13 @@ pip install -r requirements.txt
 ## Run
 
 ```bash
-python pipeline.py              # load, clean, transform, build data/retail.db
-streamlit run dashboard.py      # dashboard
+python pipeline.py                    # load, clean, transform, build data/retail.db
+jupyter lab mock_dashboard.ipynb      # mock dashboard with interactive filters
 ```
 
 The first run downloads the data from Kaggle and caches it as `data/online_retail.csv`; later runs reuse the cache. Every run rebuilds `data/retail.db` from scratch, so reruns give the same database.
+
+**Dashboard status:** the Streamlit dashboard (`dashboard.py`) is an unfinished skeleton: the layout and filters are there, but the KPIs and charts are placeholders. `mock_dashboard.ipynb` is what we have instead: the five KPIs with current values, monthly revenue and retention charts, the top 10 products, a revenue-by-country table and interactive filters (month range, country, customer type). `mock_dashboard.html` is a static snapshot of it that opens in any browser. There is no deployed link.
 
 ## Layout
 
@@ -26,8 +28,10 @@ The first run downloads the data from Kaggle and caches it as `data/online_retai
 | `pipeline.py` | Data load, validation, cleaning, transformation, SQLite load |
 | `metrics_definitions.sql` | SQL definitions of each metric |
 | `metrics_documentation.md` | Plain-language metric definitions and assumptions |
-| `dashboard.py` | Streamlit dashboard |
-| `dashboard_link.txt` | Deployed dashboard URL |
+| `mock_dashboard.ipynb` | Polished notebook standing in for the dashboard: KPIs, charts, country table, filters |
+| `mock_dashboard.html` | Static snapshot of the mock dashboard (no filters) |
+| `dashboard.py` | Streamlit dashboard skeleton (unfinished) |
+| `dashboard_link.txt` | Dashboard link: none deployed, see note in file |
 | `scratch.ipynb` | Notebook for trying ideas against the pipeline and database |
 | `ai_log.md` | Log of AI usage |
 | `data/` | Local data cache and `retail.db` (gitignored) |
