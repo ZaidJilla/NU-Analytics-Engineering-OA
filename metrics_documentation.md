@@ -62,13 +62,11 @@ _TODO_
 - **Inclusions / exclusions:**
   - An order is a sales invoice, so each order is counted once however many items it has.
   - Revenue is product revenue only; postage, fees and adjustments (`other_charges`) are not part of an order's value here.
-  - It is gross of cancellations. Returns and cancellations are not subtracted from the order they relate to, because the data cannot reliably link them back to an original order.
+  - It is gross of cancellations. Returns and cancellations are not subtracted from the order they relate to (see the returns note below).
   - Orders with no customer ID are included, so the total matches monthly revenue. The split shows them separately.
 - **Refresh:** Computed from the tables whenever the pipeline runs, with no latency of its own. Monthly reporting only needs a run after each month closes; a daily run would only change the open month.
 - **Caveats:**
-  - **The average is pulled up by large orders.** The median order is £302.20 against a mean of £518.24, and 91% of orders are under £1,000. Quote the median alongside AOV when comparing groups.
   - **Two very large orders are left in, as decided for monthly revenue.** Both were cancelled within minutes: £77,183.60 in January 2011 and £168,469.60 in December 2011. Without them the overall AOV is £505.87, January is £549.26 instead of £620.15, and December is £547.27 instead of £753.05.
-  - **No-ID orders look larger than identified ones** (£1,101 against £475), but their median is much closer (£360 against £302), so the gap comes mainly from a few very large orders.
   - **December 2011 is a partial month** (8 trading days), and its AOV is the most affected by the large order above.
-  - **Cancelled orders are not removed,** so AOV describes orders as placed, not as kept.
+  - **Returns are not linked to orders.** The data has no field connecting a return to the order it came from, so AOV describes orders as placed, not as kept. A return can only be matched by customer and item. For ordinary product returns (8,668 lines, 98% of them with a customer ID), 87.9% of those with a customer match an earlier purchase of the same item by the same customer, usually about 9 days earlier. Only 32% also match on quantity and price, and a return can fit several earlier orders, so a match is a probable original order, not a confirmed one. Of the lines that do not match, 53% fall in December 2010 or January 2011 and probably relate to purchases made before the data begins. Because the link is a guess, it is not used to adjust AOV.
   - **Currency** is GBP as given; the source does not say whether prices include tax.
