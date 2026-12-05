@@ -183,3 +183,33 @@ FROM fact_sales
 WHERE customer_id IS NOT NULL
 GROUP BY 1
 ORDER BY 1;
+
+
+-- ---------------------------------------------------------------------------
+-- Top products by revenue
+-- One row per product (stock code) with its total product revenue across all
+-- orders, ranked from highest. line_revenue is already quantity * unit price for
+-- each order line, so SUM(line_revenue) per stock code adds up every order's
+-- sales of that product, at the price actually charged. Use LIMIT for a top N,
+-- e.g. SELECT * FROM product_revenue LIMIT 10.
+--   revenue_rank       1 = highest revenue (ties share a rank)
+--   units_sold         total quantity sold
+--   orders             distinct orders that contained the product
+--   revenue_share_pct  the product's share of all product sales revenue
+-- Gross of returns, like the other revenue metrics. Description is the product's
+-- most common name from dim_product.
+-- ---------------------------------------------------------------------------
+DROP VIEW IF EXISTS product_revenue;
+CREATE VIEW product_revenue AS
+SELECT RANK() OVER (ORDER BY SUM(s.line_revenue) DESC)                    AS revenue_rank,
+       s.stock_code,
+       p.description,
+       SUM(s.quantity)                                                    AS units_sold,
+       COUNT(DISTINCT s.invoice_no)                                       AS orders,
+       ROUND(SUM(s.line_revenue), 2)                                      AS revenue,
+       ROUND(100.0 * SUM(s.line_revenue) / (SELECT SUM(line_revenue) FROM fact_sales), 2)
+                                                                          AS revenue_share_pct
+FROM fact_sales s
+JOIN dim_product p ON p.stock_code = s.stock_code
+GROUP BY s.stock_code
+ORDER BY revenue_rank;

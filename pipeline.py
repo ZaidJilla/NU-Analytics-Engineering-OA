@@ -664,6 +664,11 @@ def _check_db(con, tables):
     assert rpc[0] == people, "revenue per customer: customer count != sales customers"
     assert rpc[1] == one("SELECT order_revenue FROM aov_overall WHERE customer_type = 'identified'"), "revenue != identified order revenue"
     assert one("SELECT ROUND(SUM(revenue), 2) FROM monthly_revenue_per_customer") == rpc[1], "monthly revenue per customer doesn't add up"
+
+    # Product revenue: every product in sales appears once, and revenue adds up to sales
+    assert one("SELECT COUNT(*) FROM product_revenue") == one("SELECT COUNT(DISTINCT stock_code) FROM fact_sales"), "product_revenue missing products"
+    assert one("SELECT ROUND(SUM(revenue), 2) FROM product_revenue") == one("SELECT ROUND(SUM(line_revenue), 2) FROM fact_sales"), "product revenue != sales revenue"
+    assert one("SELECT MIN(revenue_rank) FROM product_revenue") == 1
     print("write_db: all post-load checks passed")
 
 

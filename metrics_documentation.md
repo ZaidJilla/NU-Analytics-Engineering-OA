@@ -90,3 +90,24 @@ _TODO_
   - **December 2011 is a partial month** (8 trading days), so its figure is not comparable with full months.
   - **A customer ID can behave like a business account,** for example with shipments to several countries, so this is revenue per account.
   - **Currency** is GBP as given; the source does not say whether prices include tax.
+
+### Top products by revenue
+
+- **Definition:** Products ranked by the total product revenue they brought in. For each product, take every order line that sold it, multiply quantity by the price charged, and add all those lines up across all orders.
+- **Formula / SQL reference:** View `product_revenue` in `metrics_definitions.sql`.
+  - `line_revenue` in `fact_sales` is already quantity times unit price for each order line, so `SUM(line_revenue)` grouped by `stock_code` adds up every order's sales of that product. For example, the pencils (`16045`, POPART WOODEN PENCILS ASST) sold 8,900 units across 68 orders for £380.00.
+  - `revenue_rank` ranks products from highest revenue, using the `RANK()` window function (ties share a rank; there are none among the top 100).
+  - `units_sold`, `orders` (distinct orders containing the product) and `revenue_share_pct` (share of all product sales revenue) sit alongside.
+  - The description comes from `dim_product`. For a top N use `LIMIT`, for example `SELECT * FROM product_revenue LIMIT 10`.
+- **Grain:** One row per product (stock code); 3,798 products in total.
+- **Inclusions / exclusions:**
+  - Product sales only (`fact_sales`), from identified customers and from orders with no customer ID.
+  - Gross of returns and cancellations, like the other revenue metrics. Shipping, fees and adjustments (`other_charges`) are not products and are excluded.
+  - A product is a stock code, so variants such as colours or sizes are separate products.
+- **Refresh:** Computed from the tables whenever the pipeline runs, with no latency of its own. Rankings change slowly, so a run after each month closes is enough.
+- **Caveats:**
+  - **The two large same-day reversals are left in, as decided for monthly revenue, and they affect the ranking.** Product `23843` (PAPER CRAFT, LITTLE BIRDIE) ranks 2nd with £168,469.60, and all of it is one order of 80,995 units that was cancelled 12 minutes later. Product `23166` (MEDIUM CERAMIC TOP STORAGE JAR) ranks 6th with £81,700.92, of which £77,183.60 is another reversed order; without it the product earned £4,517.32. Without the two orders the top five would be `22423` REGENCY CAKESTAND 3 TIER (£174,156.54), `85123A` WHITE HANGING HEART T-LIGHT HOLDER (£106,415.23), `47566` PARTY BUNTING (£99,445.23), `85099B` JUMBO BAG RED RETROSPOT (£94,159.81) and `23084` RABBIT NIGHT LIGHT (£66,870.03).
+  - **Revenue uses the price actually charged on each line,** not a single list price, because a product's price can change over time.
+  - **The description is the product's most common name.** Some codes were entered with several wordings, so the name shown is the one used most.
+  - **The ranking covers about 13 months,** so seasonal products (for example Christmas items) are ranked on the whole period, and December 2011 is a partial month.
+  - **Currency** is GBP as given; the source does not say whether prices include tax.
