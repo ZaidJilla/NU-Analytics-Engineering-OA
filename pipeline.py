@@ -1,4 +1,5 @@
 import os
+import sqlite3
 import kagglehub
 import numpy as np
 import pandas as pd
@@ -436,13 +437,146 @@ def transform(df):
     return {name: t.rename(columns=COLUMN_NAMES) for name, t in tables.items()}
 
 
+# Explicit schema for every table: SQLite types, primary keys, foreign keys and
+# CHECKs. Dates are stored as TEXT 'YYYY-MM-DD HH:MM:SS' (SQLite has no date type,
+# and this format works with its date functions). The line tables have no natural
+# unique key ((invoice_no, stock_code) can repeat), so they get a surrogate
+# line_id that SQLite assigns. customer_id is nullable in the fact tables because
+# no_id rows have no customer; a NULL foreign key is not checked.
+_LINE_COLUMNS = """
+    line_id        INTEGER PRIMARY KEY,
+    row_type       TEXT NOT NULL CHECK (row_type = '{row_type}'),
+    invoice_no     TEXT NOT NULL,
+    stock_code     TEXT NOT NULL REFERENCES dim_product (stock_code),
+    customer_id    INTEGER REFERENCES dim_customer (customer_id),
+    customer_type  TEXT NOT NULL CHECK (customer_type IN ('identified', 'no_id')),
+    country        TEXT NOT NULL,
+    invoice_date   TEXT NOT NULL,
+    quantity       INTEGER NOT NULL,
+    unit_price     REAL NOT NULL,
+    line_revenue   REAL NOT NULL"""
+
+TABLE_DDL = {
+    "dim_product": """
+        CREATE TABLE dim_product (
+            stock_code   TEXT PRIMARY KEY,
+            description  TEXT
+        )""",
+    "dim_customer": """
+        CREATE TABLE dim_customer (
+            customer_id  INTEGER PRIMARY KEY,
+            country      TEXT NOT NULL
+        )""",
+    "fact_orders": """
+        CREATE TABLE fact_orders (
+            invoice_no     TEXT PRIMARY KEY,
+            customer_id    INTEGER REFERENCES dim_customer (customer_id),
+            customer_type  TEXT NOT NULL CHECK (customer_type IN ('identified', 'no_id')),
+            country        TEXT NOT NULL,
+            invoice_date   TEXT NOT NULL,
+            line_count     INTEGER NOT NULL,
+            units          INTEGER NOT NULL,
+            order_revenue  REAL NOT NULL
+        )""",
+    "fact_sales": f"""
+        CREATE TABLE fact_sales ({_LINE_COLUMNS.format(row_type="sale")},
+            FOREIGN KEY (invoice_no) REFERENCES fact_orders (invoice_no)
+        )""",
+    "cancelled_orders": f"""
+        CREATE TABLE cancelled_orders ({_LINE_COLUMNS.format(row_type="cancellation")},
+            reason TEXT NOT NULL
+        )""",
+    "other_charges": f"""
+        CREATE TABLE other_charges ({_LINE_COLUMNS.format(row_type="other_charge")},
+            category TEXT NOT NULL
+        )""",
+    "stock_adjustments": """
+        CREATE TABLE stock_adjustments (
+            line_id       INTEGER PRIMARY KEY,
+            row_type      TEXT NOT NULL CHECK (row_type = 'stock_adjustment'),
+            invoice_no    TEXT NOT NULL,
+            stock_code    TEXT NOT NULL REFERENCES dim_product (stock_code),
+            invoice_date  TEXT NOT NULL,
+            quantity      INTEGER NOT NULL,
+            reason        TEXT NOT NULL,
+            note          TEXT
+        )""",
+}
+# Parents before children, so foreign keys hold while loading
+LOAD_ORDER = [
+    "dim_product", "dim_customer", "fact_orders",
+    "fact_sales", "cancelled_orders", "other_charges", "stock_adjustments",
+]
+# Indexes on the join and filter columns (primary keys are indexed automatically)
+INDEXES = {
+    "fact_sales": ["invoice_no", "stock_code", "customer_id", "invoice_date"],
+    "fact_orders": ["customer_id", "invoice_date"],
+    "cancelled_orders": ["invoice_no", "stock_code", "customer_id", "invoice_date"],
+    "other_charges": ["invoice_no", "invoice_date"],
+    "stock_adjustments": ["invoice_no", "stock_code", "invoice_date"],
+}
+
+
 def write_db(tables, path=DB_PATH):
     """Write each table to SQLite, then sanity-check what landed."""
-    # TODO 1. Connect to SQLite at `path`
-    # TODO 2. Write each table with explicit column types (replace if exists)
-    # TODO 3. Create indexes on join / filter columns
-    # TODO 4. Post-load checks: row counts match, no null keys, revenue ties out
-    pass
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    con = sqlite3.connect(path)
+    try:
+        con.execute("PRAGMA foreign_keys = ON")
+
+        # Recreate the tables from scratch so reruns give the same database.
+        # Children are dropped before parents.
+        for name in reversed(LOAD_ORDER):
+            con.execute(f"DROP TABLE IF EXISTS {name}")
+        for name in LOAD_ORDER:
+            con.execute(TABLE_DDL[name])
+
+        # Load into the pre-built tables, so the declared types are what is used.
+        for name in LOAD_ORDER:
+            out = tables[name].copy()
+            for col in out.select_dtypes("datetime").columns:
+                out[col] = out[col].dt.strftime("%Y-%m-%d %H:%M:%S")
+            out.to_sql(name, con, if_exists="append", index=False, chunksize=50_000)
+
+        for table, cols in INDEXES.items():
+            for col in cols:
+                con.execute(f"CREATE INDEX idx_{table}_{col} ON {table} ({col})")
+        con.commit()
+
+        _check_db(con, tables)
+    finally:
+        con.close()
+    print(f"write_db: wrote {len(tables)} tables to {path}")
+
+
+def _check_db(con, tables):
+    """Post-load checks: row counts, keys, constraints and revenue all tie out."""
+    one = lambda sql: con.execute(sql).fetchone()[0]
+
+    # Row counts in the database match what we wrote
+    for name in LOAD_ORDER:
+        n = one(f"SELECT COUNT(*) FROM {name}")
+        assert n == len(tables[name]), f"{name}: {n} rows in db, {len(tables[name])} expected"
+
+    # No null keys where a key is required
+    for name in ["fact_sales", "cancelled_orders", "other_charges", "stock_adjustments"]:
+        assert one(f"SELECT COUNT(*) FROM {name} WHERE invoice_no IS NULL OR stock_code IS NULL") == 0, name
+    # no_id rows, and only those, have no customer
+    for name in ["fact_sales", "fact_orders", "cancelled_orders", "other_charges"]:
+        bad = one(f"SELECT COUNT(*) FROM {name} WHERE (customer_id IS NULL) <> (customer_type = 'no_id')")
+        assert bad == 0, f"{name}: customer_id and customer_type disagree on {bad} rows"
+
+    # Foreign keys and the database file itself are sound
+    assert con.execute("PRAGMA foreign_key_check").fetchall() == [], "foreign key violations"
+    assert one("PRAGMA integrity_check") == "ok", "integrity check failed"
+
+    # Revenue ties out: database totals equal the DataFrames, and orders equal sales
+    for name in ["fact_sales", "cancelled_orders", "other_charges"]:
+        db_rev = one(f"SELECT ROUND(SUM(line_revenue), 2) FROM {name}")
+        assert db_rev == round(tables[name]["line_revenue"].sum(), 2), f"{name} revenue differs"
+    orders = one("SELECT ROUND(SUM(order_revenue), 2) FROM fact_orders")
+    assert orders == one("SELECT ROUND(SUM(line_revenue), 2) FROM fact_sales"), "orders != sales"
+    print("write_db: all post-load checks passed")
 
 
 def main():
