@@ -120,3 +120,37 @@ FROM active a
 LEFT JOIN kept k ON k.month_start = a.month_start
 JOIN monthly_revenue r ON r.month = substr(date(a.month_start, '+1 month'), 1, 7)
 ORDER BY a.month_start;
+
+
+-- ---------------------------------------------------------------------------
+-- Average order value (AOV)
+-- Total product revenue divided by the number of orders. Built on fact_orders,
+-- which has one row per sales invoice and its revenue (sum of its line revenue).
+-- Gross of cancellations: it describes what orders were worth when placed.
+--   aov_overall  one row for all orders, plus one each for identified and no_id
+--   monthly_aov  one row per month, by the order's date (its earliest line)
+-- ---------------------------------------------------------------------------
+DROP VIEW IF EXISTS aov_overall;
+CREATE VIEW aov_overall AS
+SELECT 'all'                                         AS customer_type,
+       COUNT(*)                                      AS orders,
+       ROUND(SUM(order_revenue), 2)                  AS order_revenue,
+       ROUND(SUM(order_revenue) / COUNT(*), 2)       AS aov
+FROM fact_orders
+UNION ALL
+SELECT customer_type,
+       COUNT(*),
+       ROUND(SUM(order_revenue), 2),
+       ROUND(SUM(order_revenue) / COUNT(*), 2)
+FROM fact_orders
+GROUP BY customer_type;
+
+DROP VIEW IF EXISTS monthly_aov;
+CREATE VIEW monthly_aov AS
+SELECT strftime('%Y-%m', invoice_date)               AS month,
+       COUNT(*)                                      AS orders,
+       ROUND(SUM(order_revenue), 2)                  AS order_revenue,
+       ROUND(SUM(order_revenue) / COUNT(*), 2)       AS aov
+FROM fact_orders
+GROUP BY 1
+ORDER BY 1;

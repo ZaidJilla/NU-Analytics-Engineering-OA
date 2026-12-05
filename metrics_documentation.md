@@ -50,3 +50,25 @@ _TODO_
   - **Strictly consecutive:** a customer who buys in January and March but not February counts as not retained for that pair.
   - **Orders with no ID are missing:** the figures describe the 85% of revenue that can be tied to an ID, not all customers.
   - **One year of data:** the period (Dec 2010 to Dec 2011) is too short to tell seasonal effects from true retention changes.
+
+### Average order value (AOV)
+
+- **Definition:** The average amount of product revenue per order. It is the total revenue from orders divided by the number of orders, so it says how much an order is worth on average when it is placed.
+- **Formula / SQL reference:** Views in `metrics_definitions.sql`, built on `fact_orders` (one row per sales invoice, with `order_revenue` = the sum of its line revenue).
+  - `aov_overall`: total `order_revenue` divided by the order count, for all orders and separately for `identified` and `no_id` customers.
+  - `monthly_aov`: the same calculation per month, using the order date (the order's earliest line).
+  - Result: £10,247,219.32 across 19,773 orders is an AOV of £518.24. Identified customers average £474.80 (18,402 orders) and no-ID orders £1,101.38 (1,371 orders).
+- **Grain:** `aov_overall` has three rows (all, identified, no_id); `monthly_aov` has one row per month (13 rows).
+- **Inclusions / exclusions:**
+  - An order is a sales invoice, so each order is counted once however many items it has.
+  - Revenue is product revenue only; postage, fees and adjustments (`other_charges`) are not part of an order's value here.
+  - It is gross of cancellations. Returns and cancellations are not subtracted from the order they relate to, because the data cannot reliably link them back to an original order.
+  - Orders with no customer ID are included, so the total matches monthly revenue. The split shows them separately.
+- **Refresh:** Computed from the tables whenever the pipeline runs, with no latency of its own. Monthly reporting only needs a run after each month closes; a daily run would only change the open month.
+- **Caveats:**
+  - **The average is pulled up by large orders.** The median order is £302.20 against a mean of £518.24, and 91% of orders are under £1,000. Quote the median alongside AOV when comparing groups.
+  - **Two very large orders are left in, as decided for monthly revenue.** Both were cancelled within minutes: £77,183.60 in January 2011 and £168,469.60 in December 2011. Without them the overall AOV is £505.87, January is £549.26 instead of £620.15, and December is £547.26 instead of £753.05.
+  - **No-ID orders look larger than identified ones** (£1,101 against £475), but their median is much closer (£360 against £302), so the gap comes mainly from a few very large orders.
+  - **December 2011 is a partial month** (8 trading days), and its AOV is the most affected by the large order above.
+  - **Cancelled orders are not removed,** so AOV describes orders as placed, not as kept.
+  - **Currency** is GBP as given; the source does not say whether prices include tax.

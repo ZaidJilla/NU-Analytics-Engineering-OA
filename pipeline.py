@@ -652,6 +652,12 @@ def _check_db(con, tables):
     people = one("SELECT COUNT(DISTINCT customer_id) FROM fact_sales")
     assert one("SELECT customers FROM customer_retention_overall") == people, "retention customers != sales customers"
     assert one("SELECT COUNT(*) FROM monthly_retention WHERE retained_customers > active_customers") == 0
+
+    # AOV views: orders and revenue add up to the sales tables
+    all_row = con.execute("SELECT orders, order_revenue FROM aov_overall WHERE customer_type = 'all'").fetchone()
+    assert all_row[0] == one("SELECT COUNT(DISTINCT invoice_no) FROM fact_sales"), "AOV orders != sales invoices"
+    assert all_row[1] == one("SELECT ROUND(SUM(line_revenue), 2) FROM fact_sales"), "AOV revenue != sales revenue"
+    assert one("SELECT SUM(orders) FROM monthly_aov") == all_row[0], "monthly AOV orders don't add up"
     print("write_db: all post-load checks passed")
 
 
