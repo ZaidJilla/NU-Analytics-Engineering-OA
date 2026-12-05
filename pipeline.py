@@ -6,6 +6,8 @@ import pandas as pd
 
 CACHE = "data/online_retail.csv"
 DB_PATH = "data/retail.db"
+# SQL view definitions (the metrics layer), applied after the tables load
+METRICS_SQL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "metrics_definitions.sql")
 # Sales priced below this (in GBP) are treated as free and dropped
 MIN_PRICE = 0.01
 # Product StockCodes: 5 digits (optional letter suffix) or a DCGS* item
@@ -579,6 +581,10 @@ def write_db(tables, path=DB_PATH):
                 con.execute(f"CREATE INDEX idx_{table}_{col} ON {table} ({col})")
         con.commit()
 
+        # Metrics layer: create the views defined in metrics_definitions.sql
+        with open(METRICS_SQL) as f:
+            con.executescript(f.read())
+
         _check_db(con, tables)
     finally:
         con.close()
@@ -632,6 +638,15 @@ def _check_db(con, tables):
     assert orders == one("SELECT ROUND(SUM(line_revenue), 2) FROM fact_sales"), (
         "orders != sales"
     )
+
+    # The monthly revenue view adds up to the tables it is built from
+    view_net = one("SELECT ROUND(SUM(net_revenue), 2) FROM monthly_revenue")
+    expected = round(
+        tables["fact_sales"]["line_revenue"].sum()
+        + tables["cancelled_orders"]["line_revenue"].sum(),
+        2,
+    )
+    assert view_net == expected, f"monthly_revenue net {view_net} != tables {expected}"
     print("write_db: all post-load checks passed")
 
 
