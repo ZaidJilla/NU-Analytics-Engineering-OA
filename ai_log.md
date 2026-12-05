@@ -45,7 +45,6 @@ Each point ties to the row of the same order in the table above.
 16. **README.** I asked for the README to be filled in; Claude drafted the approach section and the decisions table from the work above, and I review the wording before submitting.
 17. **Monthly revenue.** I set the approach (a revenue-based monthly view, two tables with returns and cancellations combined, and the reversal pairs kept in and documented); Claude tested whether returns and cancellations could be separated, then built the `monthly_revenue` view, its pipeline hook and the documentation.
 18. **Customer retention.** I set the approach (tie customer IDs to order dates, count the months each account ordered in and compare with all accounts); Claude wrote the retention views, added a month-over-month view, and documented the metric.
-
 19. **Average order value.** I set the approach (total revenue divided by total orders) and decided to leave the median out and not link returns to orders; Claude wrote the AOV views, checks and documentation, and measured how well returns could be matched so I could decide.
 20. **Revenue per customer.** I set the approach (revenue divided by customers); Claude wrote the views, kept the numerator and denominator to identified customers only, and documented the metric.
 
