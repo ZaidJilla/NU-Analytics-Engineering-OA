@@ -70,3 +70,23 @@ _TODO_
   - **December 2011 is a partial month** (8 trading days), and its AOV is the most affected by the large order above.
   - **Returns and cancellations are not part of AOV.** It is revenue per order as placed; the data has no field linking a return to its order, so nothing is subtracted.
   - **Currency** is GBP as given; the source does not say whether prices include tax.
+
+### Revenue per customer
+
+- **Definition:** The average amount of product revenue each customer brings in, calculated as revenue divided by the number of customers who bought. Over the whole period it is the average a customer spent in total; for a single month it is the average spent by customers who bought that month.
+- **Formula / SQL reference:** Views in `metrics_definitions.sql`, built on `fact_sales`.
+  - `revenue_per_customer_overall`: total sales revenue from identified customers divided by the number of those customers. Result: £8,737,227.64 across 4,334 customers is **£2,015.97** per customer.
+  - `monthly_revenue_per_customer`: the same calculation per month, dividing the month's revenue by the customers who bought in it (the same customer counts as `monthly_retention`).
+- **Grain:** `revenue_per_customer_overall` has one row; `monthly_revenue_per_customer` has one row per month (13 rows).
+- **Inclusions / exclusions:**
+  - Only identified customers count, on both sides of the division. Orders with no customer ID (£1.51M, 14.7% of sales revenue) have no customer to divide by, so they are left out. Dividing all revenue by identified customers would give £2,364.38, which overstates it.
+  - A customer is a customer ID who made at least one purchase. Customers who only appear in cancellations are not counted.
+  - Revenue is product revenue and gross of returns and cancellations, consistent with gross sales and AOV. Shipping, fees and adjustments (`other_charges`) are excluded.
+- **Refresh:** Computed from the tables whenever the pipeline runs, with no latency of its own. Monthly reporting only needs a run after each month closes; a daily run would only change the open month.
+- **Caveats:**
+  - **The two large same-day reversals are left in, as decided for monthly revenue.** They belong to customer 12346 (£77,183.60, their only order) and customer 16446 (£168,469.60 of £168,472.50). Without them the overall figure is £1,959.29, January is £656.97 instead of £761.41, and December is £559.87 instead of £834.25 (the customers still count in the denominator).
+  - **The overall figure covers about 13 months** of buying, not a year, and is not adjusted for how long each customer has been active.
+  - **The monthly figure is per customer who bought that month,** not per customer ever seen, so it is not comparable with the overall figure.
+  - **December 2011 is a partial month** (8 trading days), so its figure is not comparable with full months.
+  - **A customer ID can behave like a business account,** for example with shipments to several countries, so this is revenue per account.
+  - **Currency** is GBP as given; the source does not say whether prices include tax.

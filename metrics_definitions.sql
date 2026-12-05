@@ -154,3 +154,32 @@ SELECT strftime('%Y-%m', invoice_date)               AS month,
 FROM fact_orders
 GROUP BY 1
 ORDER BY 1;
+
+
+-- ---------------------------------------------------------------------------
+-- Revenue per customer
+-- Product revenue from identified customers divided by the number of those
+-- customers. Orders with no customer ID are left out of both sides: they have no
+-- customer to divide by, so including their revenue would overstate the figure.
+-- Gross of returns, like monthly gross sales and AOV.
+--   revenue_per_customer_overall  customers who purchased and their revenue
+--   monthly_revenue_per_customer  per month: customers who purchased that month
+-- ---------------------------------------------------------------------------
+DROP VIEW IF EXISTS revenue_per_customer_overall;
+CREATE VIEW revenue_per_customer_overall AS
+SELECT COUNT(DISTINCT customer_id)                                        AS customers,
+       ROUND(SUM(line_revenue), 2)                                        AS revenue,
+       ROUND(SUM(line_revenue) / COUNT(DISTINCT customer_id), 2)          AS revenue_per_customer
+FROM fact_sales
+WHERE customer_id IS NOT NULL;
+
+DROP VIEW IF EXISTS monthly_revenue_per_customer;
+CREATE VIEW monthly_revenue_per_customer AS
+SELECT strftime('%Y-%m', invoice_date)                                    AS month,
+       COUNT(DISTINCT customer_id)                                        AS active_customers,
+       ROUND(SUM(line_revenue), 2)                                        AS revenue,
+       ROUND(SUM(line_revenue) / COUNT(DISTINCT customer_id), 2)          AS revenue_per_customer
+FROM fact_sales
+WHERE customer_id IS NOT NULL
+GROUP BY 1
+ORDER BY 1;

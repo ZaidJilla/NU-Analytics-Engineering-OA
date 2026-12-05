@@ -658,6 +658,12 @@ def _check_db(con, tables):
     assert all_row[0] == one("SELECT COUNT(DISTINCT invoice_no) FROM fact_sales"), "AOV orders != sales invoices"
     assert all_row[1] == one("SELECT ROUND(SUM(line_revenue), 2) FROM fact_sales"), "AOV revenue != sales revenue"
     assert one("SELECT SUM(orders) FROM monthly_aov") == all_row[0], "monthly AOV orders don't add up"
+
+    # Revenue per customer: same customers as retention, same revenue as the identified AOV row
+    rpc = con.execute("SELECT customers, revenue FROM revenue_per_customer_overall").fetchone()
+    assert rpc[0] == people, "revenue per customer: customer count != sales customers"
+    assert rpc[1] == one("SELECT order_revenue FROM aov_overall WHERE customer_type = 'identified'"), "revenue != identified order revenue"
+    assert one("SELECT ROUND(SUM(revenue), 2) FROM monthly_revenue_per_customer") == rpc[1], "monthly revenue per customer doesn't add up"
     print("write_db: all post-load checks passed")
 
 
