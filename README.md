@@ -30,7 +30,6 @@ The first run downloads the data from Kaggle and caches it as `data/online_retai
 | `dashboard_link.txt` | Deployed dashboard URL |
 | `scratch.ipynb` | Notebook for trying ideas against the pipeline and database |
 | `ai_log.md` | Log of AI usage |
-| `time_log.md` | Time spent per task |
 | `data/` | Local data cache and `retail.db` (gitignored) |
 
 ## Approach
