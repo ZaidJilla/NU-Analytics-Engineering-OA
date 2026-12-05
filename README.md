@@ -199,8 +199,8 @@ Time was not tracked, so these are estimates.
 |---|---|
 | Part 1: pipeline (load, validation, cleaning, transform, SQLite load) | about 1.5 hours |
 | Part 2: metrics layer (SQL views and documentation) | about 1 hour |
-| Part 3: dashboard skeleton, mock dashboard notebook and charts, README and documentation | the rest of the session |
-| **Total** | **about 3 hours** |
+| Part 3: dashboard skeleton, mock dashboard notebook and charts, README and documentation | about 1 hour |
+| **Total** | **about 3.5 hours** |
 
 ## With more time
 
